@@ -1,0 +1,121 @@
+import pandas as pd
+import boto3
+from sklearn.model_selection import train_test_split
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.metrics import mean_absolute_error
+import joblib
+# Load CSV from S3
+s3_path = 's3://mess-forecast-dataset-2024/Meal data.csv'
+data = pd.read_csv(s3_path)
+# Preprocessing
+data['Meal_Type'] = data['Meal_Type'].astype('category').cat.codes
+data['Day'] = data['Day'].astype('category').cat.codes# Add more useful features if available (like Quantity_Prepared or Wastage)
+# Example: If present, convert to numeric and include as feature:
+if 'Quantity_Prepared (kg)' in data.columns:
+    data['Quantity_Prepared (kg)'] = pd.to_numeric(data['Quantity_Prepared (kg)'], errors='coerce').fillna(0)
+if 'Wastage (kg)' in data.columns:
+    data['Wastage (kg)'] = pd.to_numeric(data['Wastage (kg)'], errors='coerce').fillna(0)
+# Define input features
+feature_columns = ['Day', 'Meal_Type']
+if 'Quantity_Prepared (kg)' in data.columns:
+    feature_columns.append('Quantity_Prepared (kg)')
+if 'Wastage (kg)' in data.columns:
+    feature_columns.append('Wastage (kg)')
+X = data[feature_columns]
+y = data['No_of_People_Served']
+# Train-test split
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+# Train RandomForest Regressor with tuned parameters
+model = RandomForestRegressor(n_estimators=300, max_depth=15, random_state=42)
+model.fit(X_train, y_train)
+# Predict & evaluate
+predictions = model.predict(X_test)
+mae = mean_absolute_error(y_test, predictions)
+print(f"Mean Absolute Error (MAE): {mae}")
+# Save model
+joblib.dump(model, 'mess_ml_model.pkl')
+# Upload model to S3
+s3 = boto3.client('s3')
+s3.upload_file('mess_ml_model.pkl', 'mess-forecast-dataset-2024', 'mess_ml_model.pkl')
+
+AWS website code:-
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Daily Food Schedule</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/js/all.min.js"></script>
+  <script src="https://unpkg.com/aws-amplify@latest"></script>
+  <style>
+    body { 
+      background: linear-gradient(135deg, #ff9a9e, #fad0c4);
+      height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      font-family: 'Poppins', sans-serif;
+    }
+    .card { 
+      max-width: 400px; 
+      width: 90%;
+      padding: 30px; 
+      border-radius: 15px; 
+      box-shadow: 0 10px 20px rgba(0,0,0,0.2); 
+      background: white;
+      text-align: center;
+    }
+    h2 { color: #333; font-weight: bold; }
+    p { font-size: 16px; color: #555; }
+    .btn-custom { width: 120px; font-size: 18px; padding: 10px; }
+    .btn-yes { background: #28a745; color: white; border-radius: 30px; }
+    .btn-no { background: #dc3545; color: white; border-radius: 30px; }
+    .confirmation { font-weight: bold; font-size: 16px; color: green; margin-top: 20px; display: none; }
+  </style>
+</head>
+<body>
+<div class="card">
+  <h2><i class="fas fa-utensils"></i> Today's Food Schedule</h2>
+  <p><strong>🍽 Breakfast:</strong> Idli and Sambar</p>
+  <p><strong>🍛 Lunch:</strong> Rice, Dal, and Mixed Veg</p>
+  <p><strong>🌮 Dinner:</strong> Chapati and Paneer Curry</p> 
+  <h4 class="mt-3">Are you planning to eat today?</h4>
+  <div class="d-flex justify-content-center mt-3">
+    <button class="btn btn-yes btn-custom me-2" onclick="sendResponse('Yes')">Yes</button>
+    <button class="btn btn-no btn-custom" onclick="sendResponse('No')">No</button>
+  </div> 
+  <p id="confirmationMsg" class="confirmation"></p>
+</div>
+<script>
+  // AWS Amplify Configuration
+  Amplify.configure({
+    API: {
+      endpoints: [
+        {
+          name: "FoodScheduleAPI",
+          endpoint: "https://your-api-endpoint.amazonaws.com",
+          region: "us-east-1"
+        }
+      ]
+    }
+  });
+
+  function sendResponse(response) {
+    Amplify.API.post("FoodScheduleAPI", "/recordResponse", {
+      body: {
+        date: new Date().toISOString().split("T")[0],
+        response: response
+      }
+    })
+    .then(data => {
+      document.getElementById("confirmationMsg").innerText = "✅ Thank you! Your response has been recorded.";
+      document.getElementById("confirmationMsg").style.display = "block";
+    })
+    .catch(err => {
+      document.getElementById("confirmationMsg").innerText = "❌ Error submitting response. Please try again.";
+      document.getElementById("confirmationMsg").style.display = "block";
+    });
+  }
+</script>
+</body>
+</html>
